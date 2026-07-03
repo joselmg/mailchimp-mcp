@@ -94,6 +94,26 @@ export class MailchimpService {
     return response.json() as Promise<T>;
   }
 
+  // GET request with optional query parameters (for report endpoints that
+  // support pagination via count/offset and field filtering).
+  private async makeGet<T = any>(
+    endpoint: string,
+    params?: Record<string, string | number | undefined>
+  ): Promise<T> {
+    let url = endpoint;
+    if (params) {
+      const qs = new URLSearchParams();
+      for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined && value !== null && value !== "") {
+          qs.append(key, String(value));
+        }
+      }
+      const query = qs.toString();
+      if (query) url += `?${query}`;
+    }
+    return this.makeRequest<T>(url);
+  }
+
   // Automation Management
   async listAutomations(): Promise<{ automations: MailchimpAutomation[] }> {
     return await this.makePaginatedRequest(
@@ -659,6 +679,132 @@ export class MailchimpService {
   ): Promise<any> {
     return await this.makeRequest(
       `/ecommerce/stores/${storeId}/promo-rules/${promoRuleId}/promo-codes/${promoCodeId}`
+    );
+  }
+
+  // ==========================================================================
+  // Campaign Analytics (Reports API) — read-only, person/link level detail
+  // ==========================================================================
+
+  // Click Details: which links were clicked and their total/unique click counts
+  async getClickDetails(
+    campaignId: string,
+    count: number = 100,
+    offset: number = 0
+  ): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/click-details`, {
+      count,
+      offset,
+    });
+  }
+
+  // Members who clicked a specific link (requires link_id from getClickDetails)
+  async getLinkClickers(
+    campaignId: string,
+    linkId: string,
+    count: number = 100,
+    offset: number = 0
+  ): Promise<any> {
+    return await this.makeGet(
+      `/reports/${campaignId}/click-details/${linkId}/members`,
+      { count, offset }
+    );
+  }
+
+  // Open Details: which members opened the campaign and how many times
+  async getOpenDetails(
+    campaignId: string,
+    count: number = 100,
+    offset: number = 0
+  ): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/open-details`, {
+      count,
+      offset,
+    });
+  }
+
+  // Email Activity: per-subscriber timeline (opens, clicks, bounces w/ timestamp)
+  async getEmailActivity(
+    campaignId: string,
+    count: number = 100,
+    offset: number = 0
+  ): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/email-activity`, {
+      count,
+      offset,
+    });
+  }
+
+  // Email Activity for a single subscriber
+  async getMemberEmailActivity(
+    campaignId: string,
+    subscriberHash: string
+  ): Promise<any> {
+    return await this.makeGet(
+      `/reports/${campaignId}/email-activity/${subscriberHash}`
+    );
+  }
+
+  // Locations: opens broken down by geography
+  async getReportLocations(
+    campaignId: string,
+    count: number = 100,
+    offset: number = 0
+  ): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/locations`, {
+      count,
+      offset,
+    });
+  }
+
+  // Domain Performance: stats by recipient email domain (gmail, outlook, etc.)
+  async getDomainPerformance(campaignId: string): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/domain-performance`);
+  }
+
+  // Sent To: recipients the campaign was sent to and their status
+  async getSentTo(
+    campaignId: string,
+    count: number = 100,
+    offset: number = 0
+  ): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/sent-to`, {
+      count,
+      offset,
+    });
+  }
+
+  // Unsubscribed: members who unsubscribed from this campaign
+  async getUnsubscribed(
+    campaignId: string,
+    count: number = 100,
+    offset: number = 0
+  ): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/unsubscribed`, {
+      count,
+      offset,
+    });
+  }
+
+  // Abuse Reports: spam complaints for this campaign
+  async getAbuseReports(campaignId: string): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/abuse-reports`);
+  }
+
+  // Advice: Mailchimp's automated feedback based on campaign stats
+  async getAdvice(campaignId: string): Promise<any> {
+    return await this.makeGet(`/reports/${campaignId}/advice`);
+  }
+
+  // E-commerce Product Activity: revenue/products driven by the campaign
+  async getEcommerceProductActivity(
+    campaignId: string,
+    count: number = 100,
+    offset: number = 0
+  ): Promise<any> {
+    return await this.makeGet(
+      `/reports/${campaignId}/ecommerce-product-activity`,
+      { count, offset }
     );
   }
 }

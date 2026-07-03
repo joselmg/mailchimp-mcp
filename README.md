@@ -79,6 +79,23 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read-o
 - **List Campaign Reports** - Get all campaign reports
 - **Get Campaign Report** - Get detailed report for a specific campaign
 
+#### Campaign Analytics (person & link level detail)
+
+- **Get Click Details** (`get_click_details`) - Links in a campaign with total/unique clicks
+- **List Link Clickers** (`list_link_clickers`) - The members who clicked a specific link
+- **Get Open Details** (`get_open_details`) - The members who opened and how many times
+- **List Email Activity** (`list_email_activity`) - Per-subscriber timeline of opens, clicks (with URL) and bounces
+- **Get Member Email Activity** (`get_member_email_activity`) - Activity timeline for one subscriber
+- **Get Report Locations** (`get_report_locations`) - Opens broken down by geography
+- **Get Domain Performance** (`get_domain_performance`) - Stats by recipient email domain (gmail, outlook, etc.)
+- **List Sent To** (`list_sent_to`) - Recipients the campaign was sent to and their status
+- **List Unsubscribed** (`list_unsubscribed`) - Members who unsubscribed from the campaign
+- **List Abuse Reports** (`list_abuse_reports`) - Spam complaints for the campaign
+- **Get Advice** (`get_advice`) - Mailchimp's automated feedback on the campaign
+- **Get E-commerce Product Activity** (`get_ecommerce_product_activity`) - Revenue/products driven by the campaign
+
+> **Finding who clicked a link:** call `list_campaigns` → `get_click_details` (to get the link `id`) → `list_link_clickers` with that `link_id`. Member-level tools accept `count` (default 100, max 1000) and `offset` for pagination.
+
 ### Account Information
 
 - **Get Account** - Get account information and statistics

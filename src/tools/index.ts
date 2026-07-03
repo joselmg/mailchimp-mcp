@@ -537,6 +537,221 @@ export const getToolDefinitions = (service: MailchimpService) => [
       required: ["conversation_id"],
     },
   },
+  // Campaign Analytics (Reports API) — person/link level detail
+  {
+    name: "get_click_details",
+    description:
+      "Get the list of links in a sent campaign with their total and unique click counts. Use the returned link 'id' with list_link_clickers to see who clicked a specific link.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        count: {
+          type: "number",
+          description: "Number of records to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of records to skip for pagination (default 0)",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "list_link_clickers",
+    description:
+      "List the specific members who clicked a given link in a campaign. Get link_id from get_click_details first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        link_id: {
+          type: "string",
+          description: "The link ID from get_click_details",
+        },
+        count: {
+          type: "number",
+          description: "Number of records to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of records to skip for pagination (default 0)",
+        },
+      },
+      required: ["campaign_id", "link_id"],
+    },
+  },
+  {
+    name: "get_open_details",
+    description:
+      "List the members who opened a campaign and how many times each opened it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        count: {
+          type: "number",
+          description: "Number of records to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of records to skip for pagination (default 0)",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "list_email_activity",
+    description:
+      "Get a per-subscriber activity timeline for a campaign (opens, clicks with URL, and bounces, each with a timestamp).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        count: {
+          type: "number",
+          description: "Number of records to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of records to skip for pagination (default 0)",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "get_member_email_activity",
+    description:
+      "Get the activity timeline (opens, clicks, bounces) for a single subscriber in a campaign.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        subscriber_hash: {
+          type: "string",
+          description:
+            "The MD5 hash of the lowercase subscriber email address",
+        },
+      },
+      required: ["campaign_id", "subscriber_hash"],
+    },
+  },
+  {
+    name: "get_report_locations",
+    description: "Get the top open locations (geography) for a campaign.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        count: {
+          type: "number",
+          description: "Number of records to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of records to skip for pagination (default 0)",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "get_domain_performance",
+    description:
+      "Get campaign performance statistics broken down by recipient email domain (e.g. gmail.com, outlook.com).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "list_sent_to",
+    description:
+      "List the recipients a campaign was sent to along with their open/click status.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        count: {
+          type: "number",
+          description: "Number of records to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of records to skip for pagination (default 0)",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "list_unsubscribed",
+    description: "List members who unsubscribed from a specific campaign.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        count: {
+          type: "number",
+          description: "Number of records to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of records to skip for pagination (default 0)",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "list_abuse_reports",
+    description: "List spam/abuse complaints filed against a campaign.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "get_advice",
+    description:
+      "Get Mailchimp's automated advice/feedback based on a campaign's statistics.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "get_ecommerce_product_activity",
+    description:
+      "Get e-commerce revenue and product activity generated by a campaign (requires a connected store).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        count: {
+          type: "number",
+          description: "Number of records to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of records to skip for pagination (default 0)",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
 ];
 
 export const handleToolCall = async (
@@ -1162,6 +1377,127 @@ export const handleToolCall = async (
           },
         ],
       };
+
+    // Campaign Analytics (Reports API)
+    case "get_click_details": {
+      const data = await service.getClickDetails(
+        args.campaign_id,
+        args.count,
+        args.offset
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "list_link_clickers": {
+      const data = await service.getLinkClickers(
+        args.campaign_id,
+        args.link_id,
+        args.count,
+        args.offset
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "get_open_details": {
+      const data = await service.getOpenDetails(
+        args.campaign_id,
+        args.count,
+        args.offset
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "list_email_activity": {
+      const data = await service.getEmailActivity(
+        args.campaign_id,
+        args.count,
+        args.offset
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "get_member_email_activity": {
+      const data = await service.getMemberEmailActivity(
+        args.campaign_id,
+        args.subscriber_hash
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "get_report_locations": {
+      const data = await service.getReportLocations(
+        args.campaign_id,
+        args.count,
+        args.offset
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "get_domain_performance": {
+      const data = await service.getDomainPerformance(args.campaign_id);
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "list_sent_to": {
+      const data = await service.getSentTo(
+        args.campaign_id,
+        args.count,
+        args.offset
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "list_unsubscribed": {
+      const data = await service.getUnsubscribed(
+        args.campaign_id,
+        args.count,
+        args.offset
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "list_abuse_reports": {
+      const data = await service.getAbuseReports(args.campaign_id);
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "get_advice": {
+      const data = await service.getAdvice(args.campaign_id);
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "get_ecommerce_product_activity": {
+      const data = await service.getEcommerceProductActivity(
+        args.campaign_id,
+        args.count,
+        args.offset
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
 
     default:
       throw new Error(`Unknown tool: ${name}`);
