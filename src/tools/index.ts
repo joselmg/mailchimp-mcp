@@ -541,7 +541,7 @@ export const getToolDefinitions = (service: MailchimpService) => [
   {
     name: "get_click_details",
     description:
-      "Get the list of links in a sent campaign with their total and unique click counts. Use the returned link 'id' with list_link_clickers to see who clicked a specific link.",
+      "Get the list of links in a sent campaign with their total and unique click counts. Use the returned link 'id' with list_link_clickers to see who clicked a specific link. Note: for A/B (variate) campaigns this returns empty for the parent id — call get_campaign first and use variate_settings.winning_campaign_id (or a combination child id) instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -585,7 +585,7 @@ export const getToolDefinitions = (service: MailchimpService) => [
   {
     name: "get_open_details",
     description:
-      "List the members who opened a campaign and how many times each opened it.",
+      "List the members who opened a campaign and how many times each opened it. Note: for A/B (variate) campaigns this returns empty for the parent id — call get_campaign first and use variate_settings.winning_campaign_id (or a combination child id) instead.",
     inputSchema: {
       type: "object",
       properties: {
