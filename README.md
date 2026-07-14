@@ -1,6 +1,12 @@
 # Mailchimp MCP Server
 
-[![npm version](https://img.shields.io/npm/v/@agentx-ai/mailchimp-mcp-server)](https://www.npmjs.com/package/@agentx-ai/mailchimp-mcp-server)
+[![npm version](https://img.shields.io/npm/v/@joselmg/mailchimp-mcp-server)](https://www.npmjs.com/package/@joselmg/mailchimp-mcp-server)
+
+> **This is a fork of [AgentX-ai/mailchimp-mcp](https://github.com/AgentX-ai/mailchimp-mcp)**, all credit for the
+> original server to [AgentX](https://www.agentx.so/mcp/mailchimp). This fork adds 12 read-only tools for
+> person/link-level campaign analytics (who clicked what, who opened, email activity timeline, etc.) — see
+> [Campaign Analytics](#campaign-analytics-person--link-level-detail) below. An
+> [upstream PR](https://github.com/AgentX-ai/mailchimp-mcp/pull/3) is open to merge these back into the original.
 
 [![Watch the Notion Tutorial video](https://img.shields.io/badge/Watch_on-YouTube-red?logo=youtube&style=for-the-badge)](https://youtu.be/YcUrRAnFp8Q)
 [![Website](https://img.shields.io/badge/Website-🌐-purple)](https://www.agentx.so/mcp/mailchimp)
@@ -16,7 +22,7 @@ The server can be used with any MCP client. Configure your client to use:
   "mcpServers": {
     "mailchimp": {
       "command": "npx",
-      "args": ["@agentx-ai/mailchimp-mcp-server"],
+      "args": ["@joselmg/mailchimp-mcp-server"],
       "env": {
         "MAILCHIMP_API_KEY": "your-api-key-here"
       }
@@ -78,6 +84,23 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read-o
 - **Get Subscriber Activity** - Get subscriber activity for an automation email
 - **List Campaign Reports** - Get all campaign reports
 - **Get Campaign Report** - Get detailed report for a specific campaign
+
+#### Campaign Analytics (person & link level detail)
+
+- **Get Click Details** (`get_click_details`) - Links in a campaign with total/unique clicks
+- **List Link Clickers** (`list_link_clickers`) - The members who clicked a specific link
+- **Get Open Details** (`get_open_details`) - The members who opened and how many times
+- **List Email Activity** (`list_email_activity`) - Per-subscriber timeline of opens, clicks (with URL) and bounces
+- **Get Member Email Activity** (`get_member_email_activity`) - Activity timeline for one subscriber
+- **Get Report Locations** (`get_report_locations`) - Opens broken down by geography
+- **Get Domain Performance** (`get_domain_performance`) - Stats by recipient email domain (gmail, outlook, etc.)
+- **List Sent To** (`list_sent_to`) - Recipients the campaign was sent to and their status
+- **List Unsubscribed** (`list_unsubscribed`) - Members who unsubscribed from the campaign
+- **List Abuse Reports** (`list_abuse_reports`) - Spam complaints for the campaign
+- **Get Advice** (`get_advice`) - Mailchimp's automated feedback on the campaign
+- **Get E-commerce Product Activity** (`get_ecommerce_product_activity`) - Revenue/products driven by the campaign
+
+> **Finding who clicked a link:** call `list_campaigns` → `get_click_details` (to get the link `id`) → `list_link_clickers` with that `link_id`. Member-level tools accept `count` (default 100, max 1000) and `offset` for pagination.
 
 ### Account Information
 
