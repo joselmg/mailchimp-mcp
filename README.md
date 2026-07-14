@@ -1,6 +1,12 @@
 # Mailchimp MCP Server
 
-[![npm version](https://img.shields.io/npm/v/@agentx-ai/mailchimp-mcp-server)](https://www.npmjs.com/package/@agentx-ai/mailchimp-mcp-server)
+[![npm version](https://img.shields.io/npm/v/@joselmg/mailchimp-mcp-server)](https://www.npmjs.com/package/@joselmg/mailchimp-mcp-server)
+
+> **This is a fork of [AgentX-ai/mailchimp-mcp](https://github.com/AgentX-ai/mailchimp-mcp)**, all credit for the
+> original server to [AgentX](https://www.agentx.so/mcp/mailchimp). This fork adds 12 read-only tools for
+> person/link-level campaign analytics (who clicked what, who opened, email activity timeline, etc.) — see
+> [Campaign Analytics](#campaign-analytics-person--link-level-detail) below. An
+> [upstream PR](https://github.com/AgentX-ai/mailchimp-mcp/pull/3) is open to merge these back into the original.
 
 [![Watch the Notion Tutorial video](https://img.shields.io/badge/Watch_on-YouTube-red?logo=youtube&style=for-the-badge)](https://youtu.be/YcUrRAnFp8Q)
 [![Website](https://img.shields.io/badge/Website-🌐-purple)](https://www.agentx.so/mcp/mailchimp)
@@ -16,7 +22,7 @@ The server can be used with any MCP client. Configure your client to use:
   "mcpServers": {
     "mailchimp": {
       "command": "npx",
-      "args": ["@agentx-ai/mailchimp-mcp-server"],
+      "args": ["@joselmg/mailchimp-mcp-server"],
       "env": {
         "MAILCHIMP_API_KEY": "your-api-key-here"
       }

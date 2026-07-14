@@ -1,8 +1,11 @@
 {
-  "name": "@agentx-ai/mailchimp-mcp-server",
-  "version": "1.1.1",
-  "description": "AgentX MCP server for Mailchimp Automations API",
+  "name": "@joselmg/mailchimp-mcp-server",
+  "version": "1.2.0",
+  "description": "MCP server for Mailchimp Marketing API (read-only), with extended campaign analytics tools. Fork of @agentx-ai/mailchimp-mcp-server.",
   "author": "AgentX AI",
+  "contributors": [
+    "Jose Luis Morales Gama (fork maintainer, campaign analytics tools)"
+  ],
   "license": "MIT",
   "keywords": [
     "mailchimp",
@@ -17,7 +20,7 @@
   "type": "module",
   "main": "build/index.js",
   "bin": {
-    "mailchimp-mcp": "./build/index.js"
+    "mailchimp-mcp": "build/index.js"
   },
   "files": [
     "build"
@@ -39,13 +42,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AgentX-ai/mailchimp-mcp.git"
+    "url": "git+https://github.com/joselmg/mailchimp-mcp.git"
   },
   "bugs": {
-    "url": "https://github.com/AgentX-ai/mailchimp-mcp/issues"
+    "url": "https://github.com/joselmg/mailchimp-mcp/issues"
   },
-  "homepage": "https://github.com/AgentX-ai/mailchimp-mcp#readme",
+  "homepage": "https://github.com/joselmg/mailchimp-mcp#readme",
   "publishConfig": {
     "access": "public"
   }
-} 
+}
