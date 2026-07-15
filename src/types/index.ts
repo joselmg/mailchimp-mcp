@@ -423,7 +423,7 @@ export interface MailchimpCampaign {
 
 // Campaign write payloads
 export interface CampaignCreatePayload {
-  type: "regular" | "plaintext";
+  type: "regular" | "plaintext" | "variate";
   recipients: {
     list_id: string;
     segment_opts?: { saved_segment_id: number };
@@ -434,6 +434,14 @@ export interface CampaignCreatePayload {
     title?: string;
     from_name?: string;
     reply_to?: string;
+  };
+  // A/B test config; required when type is "variate". Subject lines live
+  // here (variate_settings.subject_lines), not in settings.subject_line.
+  variate_settings?: {
+    winner_criteria: "opens" | "clicks" | "manual" | "total_revenue";
+    test_size?: number;
+    wait_time?: number;
+    subject_lines?: string[];
   };
 }
 
