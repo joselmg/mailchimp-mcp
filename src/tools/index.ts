@@ -761,7 +761,7 @@ export const getToolDefinitions = (service: MailchimpService) => [
   {
     name: "create_campaign",
     description:
-      "Create a new DRAFT campaign (status 'save'). Nothing is sent. Workflow: create_campaign → set_campaign_content → send_test_email → schedule_campaign. Recipients are an audience (list_id from list_lists), optionally narrowed to a saved segment.",
+      "Create a new DRAFT campaign (status 'save'). Nothing is sent. Workflow: create_campaign → set_campaign_content → send_test_email → schedule_campaign. Recipients are an audience (list_id from list_lists), optionally narrowed to a saved segment. To create an A/B (variate) subject-line test, also pass subject_line_b: subject_line becomes variant A, and optionally tune test_size, winner_criteria and wait_time.",
     inputSchema: {
       type: "object",
       properties: {
@@ -793,12 +793,33 @@ export const getToolDefinitions = (service: MailchimpService) => [
           type: "string",
           enum: ["regular", "plaintext"],
           description:
-            "Campaign type (default 'regular'). Other Mailchimp types (rss, variate) are not supported by this tool.",
+            "Campaign type (default 'regular'). Ignored when subject_line_b is provided (the campaign becomes 'variate'). Other Mailchimp types (rss) are not supported by this tool.",
         },
         saved_segment_id: {
           type: "number",
           description:
             "Optional saved segment ID (from list_segments) to narrow the recipients within the list",
+        },
+        subject_line_b: {
+          type: "string",
+          description:
+            "If provided, creates an A/B (variate) campaign: subject_line is variant A and this is variant B. Mailchimp sends both to a test slice of the audience, then the winner to the rest.",
+        },
+        test_size: {
+          type: "number",
+          description:
+            "A/B only: percentage of the audience used for the test, split between variants (10-100, default 25)",
+        },
+        winner_criteria: {
+          type: "string",
+          enum: ["opens", "clicks", "manual", "total_revenue"],
+          description:
+            "A/B only: how the winning variant is chosen (default 'opens'). 'manual' means you pick the winner yourself in Mailchimp.",
+        },
+        wait_time: {
+          type: "number",
+          description:
+            "A/B only: minutes to wait after the test before sending the winner to the rest, in whole hours (60-10080, default 240 = 4 hours)",
         },
       },
       required: ["list_id", "subject_line", "from_name", "reply_to"],
@@ -852,7 +873,7 @@ export const getToolDefinitions = (service: MailchimpService) => [
   {
     name: "send_test_email",
     description:
-      "Send a test/preview of a campaign to specific email addresses ONLY — the audience is not contacted. The campaign must have content set first.",
+      "Send a test/preview of a campaign to specific email addresses ONLY — the audience is not contacted. The campaign must have content set first. Only works for regular/plaintext campaigns: the Mailchimp API rejects A/B (variate) campaigns with 400 ('You can only test rss, regular or plaintext campaigns') — preview those in the Mailchimp UI instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1664,8 +1685,23 @@ export const handleToolCall = async (
 
     // Campaign Creation & Scheduling (write operations)
     case "create_campaign": {
+      const isVariate = args.subject_line_b !== undefined;
+      if (!isVariate) {
+        for (const abOnly of ["test_size", "winner_criteria", "wait_time"]) {
+          if (args[abOnly] !== undefined) {
+            throw new Error(
+              `${abOnly} only applies to A/B campaigns — provide subject_line_b to create one`
+            );
+          }
+        }
+      }
+      if (isVariate && args.type === "plaintext") {
+        throw new Error(
+          "A/B (variate) campaigns cannot be plaintext — omit type or use 'regular'"
+        );
+      }
       const payload: CampaignCreatePayload = {
-        type: args.type || "regular",
+        type: isVariate ? "variate" : args.type || "regular",
         recipients: {
           list_id: args.list_id,
           ...(args.saved_segment_id !== undefined
@@ -1673,7 +1709,9 @@ export const handleToolCall = async (
             : {}),
         },
         settings: {
-          subject_line: args.subject_line,
+          // Variate campaigns take their subject lines from
+          // variate_settings.subject_lines, not settings.subject_line.
+          ...(isVariate ? {} : { subject_line: args.subject_line }),
           from_name: args.from_name,
           reply_to: args.reply_to,
           ...(args.title !== undefined ? { title: args.title } : {}),
@@ -1681,6 +1719,16 @@ export const handleToolCall = async (
             ? { preview_text: args.preview_text }
             : {}),
         },
+        ...(isVariate
+          ? {
+              variate_settings: {
+                winner_criteria: args.winner_criteria || "opens",
+                test_size: args.test_size ?? 25,
+                wait_time: args.wait_time ?? 240,
+                subject_lines: [args.subject_line, args.subject_line_b],
+              },
+            }
+          : {}),
       };
       const data = await service.createCampaign(payload);
       return {

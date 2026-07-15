@@ -66,7 +66,7 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read o
 
 ### Campaign Creation & Scheduling
 
-- **Create Campaign** (`create_campaign`) - Create a new draft campaign (nothing is sent)
+- **Create Campaign** (`create_campaign`) - Create a new draft campaign, regular or A/B subject-line test (nothing is sent)
 - **Update Campaign Settings** (`update_campaign_settings`) - Change subject, sender, reply-to, title or preview text of an unsent campaign
 - **Set Campaign Content** (`set_campaign_content`) - Set the email body from raw HTML or an existing template
 - **Send Test Email** (`send_test_email`) - Send a preview to specific addresses only
@@ -291,18 +291,23 @@ Write tools for managing campaign drafts. There is deliberately **no immediate-s
 
 ##### create_campaign
 
-Create a new draft campaign (status `save`). Nothing is sent.
+Create a new draft campaign (status `save`). Nothing is sent. Pass `subject_line_b` to create an A/B (variate) subject-line test instead of a regular campaign.
 
 ```typescript
 {
   list_id: string; // Required: Audience/list ID (from list_lists)
-  subject_line: string; // Required: Email subject line
+  subject_line: string; // Required: Email subject line (variant A in A/B mode)
   from_name: string; // Required: Sender name
   reply_to: string; // Required: Reply-to address (verified domain)
   title?: string; // Optional: Internal campaign title
   preview_text?: string; // Optional: Inbox preview/preheader text
-  type?: "regular" | "plaintext"; // Optional: default "regular"
+  type?: "regular" | "plaintext"; // Optional: default "regular"; ignored with subject_line_b
   saved_segment_id?: number; // Optional: narrow recipients to a saved segment
+  // A/B (variate) subject-line test:
+  subject_line_b?: string; // Variant B subject — presence makes the campaign variate
+  test_size?: number; // % of audience for the test (10-100, default 25)
+  winner_criteria?: "opens" | "clicks" | "manual" | "total_revenue"; // default "opens"
+  wait_time?: number; // Minutes before sending the winner (whole hours, default 240)
 }
 ```
 
@@ -336,7 +341,7 @@ Set the email body of a draft campaign. Provide either `html` or `template_id`, 
 
 ##### send_test_email
 
-Send a test/preview to specific addresses only — the audience is not contacted.
+Send a test/preview to specific addresses only — the audience is not contacted. Regular/plaintext campaigns only: the API rejects A/B (variate) campaigns (preview those in the Mailchimp UI).
 
 ```typescript
 {
