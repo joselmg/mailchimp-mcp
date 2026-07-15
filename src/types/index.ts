@@ -421,6 +421,30 @@ export interface MailchimpCampaign {
   }>;
 }
 
+// Campaign write payloads
+export interface CampaignCreatePayload {
+  type: "regular" | "plaintext";
+  recipients: {
+    list_id: string;
+    segment_opts?: { saved_segment_id: number };
+  };
+  settings: {
+    subject_line?: string;
+    preview_text?: string;
+    title?: string;
+    from_name?: string;
+    reply_to?: string;
+  };
+}
+
+export type CampaignSettingsUpdate = CampaignCreatePayload["settings"];
+
+export interface CampaignContentPayload {
+  html?: string;
+  plain_text?: string;
+  template?: { id: number };
+}
+
 // Member interfaces
 export interface MailchimpMember {
   id: string;

@@ -19,6 +19,9 @@ import {
   MailchimpOrder,
   MailchimpConversation,
   MailchimpMergeField,
+  CampaignCreatePayload,
+  CampaignSettingsUpdate,
+  CampaignContentPayload,
 } from "../types/index.js";
 
 export class MailchimpService {
@@ -59,7 +62,13 @@ export class MailchimpService {
       );
     }
 
-    return response.json() as Promise<T>;
+    // Some write endpoints (schedule, unschedule, test send, delete) return
+    // 204 No Content — response.json() would throw on the empty body.
+    if (response.status === 204) {
+      return undefined as T;
+    }
+    const text = await response.text();
+    return (text ? JSON.parse(text) : undefined) as T;
   }
 
   private async makePaginatedRequest<T = any>(
@@ -112,6 +121,18 @@ export class MailchimpService {
       if (query) url += `?${query}`;
     }
     return this.makeRequest<T>(url);
+  }
+
+  // Write request (POST/PATCH/PUT/DELETE) with optional JSON body.
+  private async makeWrite<T = any>(
+    method: "POST" | "PATCH" | "PUT" | "DELETE",
+    endpoint: string,
+    body?: unknown
+  ): Promise<T> {
+    return this.makeRequest<T>(endpoint, {
+      method,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
   }
 
   // Automation Management
@@ -806,5 +827,70 @@ export class MailchimpService {
       `/reports/${campaignId}/ecommerce-product-activity`,
       { count, offset }
     );
+  }
+
+  // ==========================================================================
+  // Campaign Management (write) — create/edit/schedule drafts.
+  // Deliberately NO sendCampaign: schedule/unschedule is the only send path.
+  // ==========================================================================
+
+  async createCampaign(
+    payload: CampaignCreatePayload
+  ): Promise<MailchimpCampaign> {
+    return await this.makeWrite("POST", "/campaigns", payload);
+  }
+
+  async updateCampaignSettings(
+    campaignId: string,
+    settings: CampaignSettingsUpdate
+  ): Promise<MailchimpCampaign> {
+    return await this.makeWrite("PATCH", `/campaigns/${campaignId}`, {
+      settings,
+    });
+  }
+
+  async setCampaignContent(
+    campaignId: string,
+    content: CampaignContentPayload
+  ): Promise<any> {
+    return await this.makeWrite(
+      "PUT",
+      `/campaigns/${campaignId}/content`,
+      content
+    );
+  }
+
+  async sendTestEmail(
+    campaignId: string,
+    testEmails: string[],
+    sendType: "html" | "plaintext" = "html"
+  ): Promise<void> {
+    return await this.makeWrite(
+      "POST",
+      `/campaigns/${campaignId}/actions/test`,
+      { test_emails: testEmails, send_type: sendType }
+    );
+  }
+
+  async scheduleCampaign(
+    campaignId: string,
+    scheduleTime: string
+  ): Promise<void> {
+    return await this.makeWrite(
+      "POST",
+      `/campaigns/${campaignId}/actions/schedule`,
+      { schedule_time: scheduleTime }
+    );
+  }
+
+  async unscheduleCampaign(campaignId: string): Promise<void> {
+    return await this.makeWrite(
+      "POST",
+      `/campaigns/${campaignId}/actions/unschedule`
+    );
+  }
+
+  async deleteCampaign(campaignId: string): Promise<void> {
+    return await this.makeWrite("DELETE", `/campaigns/${campaignId}`);
   }
 }

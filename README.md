@@ -3,15 +3,17 @@
 [![npm version](https://img.shields.io/npm/v/@joselmg/mailchimp-mcp-server)](https://www.npmjs.com/package/@joselmg/mailchimp-mcp-server)
 
 > **This is a fork of [AgentX-ai/mailchimp-mcp](https://github.com/AgentX-ai/mailchimp-mcp)**, all credit for the
-> original server to [AgentX](https://www.agentx.so/mcp/mailchimp). This fork adds 12 read-only tools for
-> person/link-level campaign analytics (who clicked what, who opened, email activity timeline, etc.) — see
-> [Campaign Analytics](#campaign-analytics-person--link-level-detail) below. An
-> [upstream PR](https://github.com/AgentX-ai/mailchimp-mcp/pull/3) is open to merge these back into the original.
+> original server to [AgentX](https://www.agentx.so/mcp/mailchimp). This fork adds 12 read-only campaign analytics
+> tools (who clicked what, who opened, email activity timeline, etc. — see
+> [Campaign Analytics](#campaign-analytics-person--link-level-detail)) and 7 campaign management (write) tools for
+> creating, editing and scheduling campaigns — see
+> [Campaign Creation & Scheduling](#campaign-creation--scheduling). An
+> [upstream PR](https://github.com/AgentX-ai/mailchimp-mcp/pull/3) is open to merge the analytics tools back into the original.
 
 [![Watch the Notion Tutorial video](https://img.shields.io/badge/Watch_on-YouTube-red?logo=youtube&style=for-the-badge)](https://youtu.be/YcUrRAnFp8Q)
 [![Website](https://img.shields.io/badge/Website-🌐-purple)](https://www.agentx.so/mcp/mailchimp)
 
-A Model Context Protocol (MCP) server that provides read-only access to Mailchimp's Marketing API for comprehensive email marketing data retrieval.
+A Model Context Protocol (MCP) server that provides access to Mailchimp's Marketing API for email marketing data retrieval and campaign creation, editing and scheduling.
 
 ## Usage
 
@@ -33,7 +35,7 @@ The server can be used with any MCP client. Configure your client to use:
 
 ## Features
 
-This MCP server supports the following Mailchimp Marketing API endpoints (read-only operations):
+This MCP server supports the following Mailchimp Marketing API endpoints (read operations, plus campaign draft, content, test-send and scheduling management — no immediate-send tool by design):
 
 ### Automation Management
 
@@ -61,6 +63,18 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read-o
 
 - **List Campaigns** - Get all campaigns in your account
 - **Get Campaign** - Retrieve details of a specific campaign
+
+### Campaign Creation & Scheduling
+
+- **Create Campaign** (`create_campaign`) - Create a new draft campaign (nothing is sent)
+- **Update Campaign Settings** (`update_campaign_settings`) - Change subject, sender, reply-to, title or preview text of an unsent campaign
+- **Set Campaign Content** (`set_campaign_content`) - Set the email body from raw HTML or an existing template
+- **Send Test Email** (`send_test_email`) - Send a preview to specific addresses only
+- **Schedule Campaign** (`schedule_campaign`) - Schedule the real send (UTC, quarter-hour boundaries)
+- **Unschedule Campaign** (`unschedule_campaign`) - Cancel a scheduled send before it goes out
+- **Delete Campaign** (`delete_campaign`) - Permanently delete an unsent campaign (irreversible)
+
+> **Draft workflow:** `create_campaign` → `set_campaign_content` → `send_test_email` → `schedule_campaign`. There is deliberately no `send_campaign` (immediate send): scheduling is the only real-send path and stays reversible via `unschedule_campaign` until the send time.
 
 ### Member Management
 
@@ -268,6 +282,98 @@ Get details of a specific campaign.
 ```typescript
 {
   campaign_id: string; // Required: The campaign ID
+}
+```
+
+#### Campaign Creation & Scheduling
+
+Write tools for managing campaign drafts. There is deliberately **no immediate-send tool**: `schedule_campaign` is the only path to a real audience send, and it can be cancelled with `unschedule_campaign` until the send time.
+
+##### create_campaign
+
+Create a new draft campaign (status `save`). Nothing is sent.
+
+```typescript
+{
+  list_id: string; // Required: Audience/list ID (from list_lists)
+  subject_line: string; // Required: Email subject line
+  from_name: string; // Required: Sender name
+  reply_to: string; // Required: Reply-to address (verified domain)
+  title?: string; // Optional: Internal campaign title
+  preview_text?: string; // Optional: Inbox preview/preheader text
+  type?: "regular" | "plaintext"; // Optional: default "regular"
+  saved_segment_id?: number; // Optional: narrow recipients to a saved segment
+}
+```
+
+##### update_campaign_settings
+
+Update settings of an unsent campaign. Only the provided fields are changed.
+
+```typescript
+{
+  campaign_id: string; // Required: The campaign ID
+  subject_line?: string; // Optional
+  preview_text?: string; // Optional
+  title?: string; // Optional
+  from_name?: string; // Optional
+  reply_to?: string; // Optional
+}
+```
+
+##### set_campaign_content
+
+Set the email body of a draft campaign. Provide either `html` or `template_id`, not both.
+
+```typescript
+{
+  campaign_id: string; // Required: The campaign ID
+  html?: string; // Raw HTML for the email body
+  plain_text?: string; // Optional plaintext alternative (only with html)
+  template_id?: number; // Template to use instead of raw html
+}
+```
+
+##### send_test_email
+
+Send a test/preview to specific addresses only — the audience is not contacted.
+
+```typescript
+{
+  campaign_id: string; // Required: The campaign ID
+  test_emails: string[]; // Required: Addresses to receive the test
+  send_type?: "html" | "plaintext"; // Optional: default "html"
+}
+```
+
+##### schedule_campaign
+
+Schedule a **real send** to the campaign's full audience. `schedule_time` must be ISO 8601 UTC, in the future, on a quarter-hour boundary (:00, :15, :30, :45). Reversible with `unschedule_campaign` until the send time.
+
+```typescript
+{
+  campaign_id: string; // Required: The campaign ID
+  schedule_time: string; // Required: e.g. "2026-07-15T16:15:00+00:00"
+}
+```
+
+##### unschedule_campaign
+
+Cancel a scheduled send; the campaign ends up in `paused` status and can be re-scheduled or deleted. Also required before re-scheduling an already scheduled campaign to a new time.
+
+```typescript
+{
+  campaign_id: string; // Required: The campaign ID
+}
+```
+
+##### delete_campaign
+
+**Permanently and irreversibly** delete a campaign. Only works on unsent campaigns; scheduled campaigns must be unscheduled first.
+
+```typescript
+{
+  campaign_id: string; // Required: The campaign ID to delete
 }
 ```
 
@@ -593,7 +699,7 @@ npm run inspector
 
 ## API Reference
 
-This MCP server implements read-only operations from the Mailchimp Marketing API v3. For detailed API documentation, visit:
+This MCP server implements read operations plus campaign creation/scheduling write operations from the Mailchimp Marketing API v3. For detailed API documentation, visit:
 https://mailchimp.com/developer/marketing/api/
 
 ## License

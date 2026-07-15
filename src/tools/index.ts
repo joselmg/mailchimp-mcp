@@ -1,4 +1,9 @@
 import { MailchimpService } from "../services/mailchimp.js";
+import {
+  CampaignCreatePayload,
+  CampaignSettingsUpdate,
+  CampaignContentPayload,
+} from "../types/index.js";
 
 export const getToolDefinitions = (service: MailchimpService) => [
   {
@@ -752,6 +757,164 @@ export const getToolDefinitions = (service: MailchimpService) => [
       required: ["campaign_id"],
     },
   },
+  // Campaign Creation & Scheduling (write operations)
+  {
+    name: "create_campaign",
+    description:
+      "Create a new DRAFT campaign (status 'save'). Nothing is sent. Workflow: create_campaign → set_campaign_content → send_test_email → schedule_campaign. Recipients are an audience (list_id from list_lists), optionally narrowed to a saved segment.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        list_id: {
+          type: "string",
+          description:
+            "Audience/list ID the campaign will be sent to (from list_lists)",
+        },
+        subject_line: { type: "string", description: "Email subject line" },
+        from_name: {
+          type: "string",
+          description: "Sender name shown in the inbox",
+        },
+        reply_to: {
+          type: "string",
+          description:
+            "Reply-to email address (must be a verified domain in Mailchimp)",
+        },
+        title: {
+          type: "string",
+          description:
+            "Internal campaign title shown in the Mailchimp UI (defaults to subject line if omitted)",
+        },
+        preview_text: {
+          type: "string",
+          description: "Inbox preview/preheader text",
+        },
+        type: {
+          type: "string",
+          enum: ["regular", "plaintext"],
+          description:
+            "Campaign type (default 'regular'). Other Mailchimp types (rss, variate) are not supported by this tool.",
+        },
+        saved_segment_id: {
+          type: "number",
+          description:
+            "Optional saved segment ID (from list_segments) to narrow the recipients within the list",
+        },
+      },
+      required: ["list_id", "subject_line", "from_name", "reply_to"],
+    },
+  },
+  {
+    name: "update_campaign_settings",
+    description:
+      "Update settings of an existing unsent campaign (subject line, from name, reply-to, title, preview text). Only the provided fields are changed. Does not send anything.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        subject_line: { type: "string", description: "New subject line" },
+        preview_text: {
+          type: "string",
+          description: "New preview/preheader text",
+        },
+        title: { type: "string", description: "New internal title" },
+        from_name: { type: "string", description: "New sender name" },
+        reply_to: {
+          type: "string",
+          description: "New reply-to email address",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "set_campaign_content",
+    description:
+      "Set the email body of a draft campaign. Provide EITHER html (full HTML document or fragment) OR template_id (from list_templates), not both. Optional plain_text sets the plaintext alternative alongside html.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        html: { type: "string", description: "Raw HTML for the email body" },
+        plain_text: {
+          type: "string",
+          description:
+            "Optional plain-text version (only with html; Mailchimp auto-generates one if omitted)",
+        },
+        template_id: {
+          type: "number",
+          description: "ID of an existing template to use instead of raw html",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "send_test_email",
+    description:
+      "Send a test/preview of a campaign to specific email addresses ONLY — the audience is not contacted. The campaign must have content set first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        test_emails: {
+          type: "array",
+          items: { type: "string" },
+          description: "Email addresses to receive the test",
+        },
+        send_type: {
+          type: "string",
+          enum: ["html", "plaintext"],
+          description: "Test format (default 'html')",
+        },
+      },
+      required: ["campaign_id", "test_emails"],
+    },
+  },
+  {
+    name: "schedule_campaign",
+    description:
+      "Schedule a campaign for a REAL send to its full audience at the given time — this arms an actual send. schedule_time must be ISO 8601 in UTC (e.g. '2026-07-15T16:15:00+00:00'), in the future, and on a quarter-hour boundary (:00, :15, :30 or :45). Requires a paid Mailchimp plan and a campaign that passes Mailchimp's send checklist (recipients + content set). Reversible with unschedule_campaign any time before the send time.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+        schedule_time: {
+          type: "string",
+          description:
+            "UTC ISO 8601 datetime on a 15-minute boundary, e.g. '2026-07-15T16:15:00+00:00'",
+        },
+      },
+      required: ["campaign_id", "schedule_time"],
+    },
+  },
+  {
+    name: "unschedule_campaign",
+    description:
+      "Cancel a scheduled campaign send before it goes out. No emails are sent; the campaign ends up in 'paused' status and can be re-scheduled with schedule_campaign or deleted. Also required before re-scheduling an already scheduled campaign to a new time.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: { type: "string", description: "The campaign ID" },
+      },
+      required: ["campaign_id"],
+    },
+  },
+  {
+    name: "delete_campaign",
+    description:
+      "PERMANENTLY delete a campaign from Mailchimp. This is IRREVERSIBLE — confirm with the user before calling. Only works on campaigns that have not been sent; scheduled campaigns must be unscheduled first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign_id: {
+          type: "string",
+          description: "The campaign ID to permanently delete",
+        },
+      },
+      required: ["campaign_id"],
+    },
+  },
 ];
 
 export const handleToolCall = async (
@@ -1496,6 +1659,158 @@ export const handleToolCall = async (
       );
       return {
         content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    // Campaign Creation & Scheduling (write operations)
+    case "create_campaign": {
+      const payload: CampaignCreatePayload = {
+        type: args.type || "regular",
+        recipients: {
+          list_id: args.list_id,
+          ...(args.saved_segment_id !== undefined
+            ? { segment_opts: { saved_segment_id: args.saved_segment_id } }
+            : {}),
+        },
+        settings: {
+          subject_line: args.subject_line,
+          from_name: args.from_name,
+          reply_to: args.reply_to,
+          ...(args.title !== undefined ? { title: args.title } : {}),
+          ...(args.preview_text !== undefined
+            ? { preview_text: args.preview_text }
+            : {}),
+        },
+      };
+      const data = await service.createCampaign(payload);
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "update_campaign_settings": {
+      const settings: CampaignSettingsUpdate = {};
+      for (const key of [
+        "subject_line",
+        "preview_text",
+        "title",
+        "from_name",
+        "reply_to",
+      ] as const) {
+        if (args[key] !== undefined) settings[key] = args[key];
+      }
+      if (Object.keys(settings).length === 0) {
+        throw new Error(
+          "Provide at least one setting to update (subject_line, preview_text, title, from_name, reply_to)"
+        );
+      }
+      const data = await service.updateCampaignSettings(
+        args.campaign_id,
+        settings
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "set_campaign_content": {
+      if (!args.html && args.template_id === undefined) {
+        throw new Error("Provide either html or template_id");
+      }
+      if (args.html && args.template_id !== undefined) {
+        throw new Error("Provide only one of html or template_id, not both");
+      }
+      const content: CampaignContentPayload = args.html
+        ? {
+            html: args.html,
+            ...(args.plain_text ? { plain_text: args.plain_text } : {}),
+          }
+        : { template: { id: args.template_id } };
+      const data = await service.setCampaignContent(args.campaign_id, content);
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+      };
+    }
+
+    case "send_test_email": {
+      await service.sendTestEmail(
+        args.campaign_id,
+        args.test_emails,
+        args.send_type || "html"
+      );
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                success: true,
+                action: "send_test_email",
+                campaign_id: args.campaign_id,
+                test_emails: args.test_emails,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+
+    case "schedule_campaign": {
+      await service.scheduleCampaign(args.campaign_id, args.schedule_time);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                success: true,
+                action: "schedule",
+                campaign_id: args.campaign_id,
+                schedule_time: args.schedule_time,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+
+    case "unschedule_campaign": {
+      await service.unscheduleCampaign(args.campaign_id);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                success: true,
+                action: "unschedule",
+                campaign_id: args.campaign_id,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+
+    case "delete_campaign": {
+      await service.deleteCampaign(args.campaign_id);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              { success: true, action: "delete", campaign_id: args.campaign_id },
+              null,
+              2
+            ),
+          },
+        ],
       };
     }
 
