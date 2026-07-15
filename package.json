@@ -1,6 +1,6 @@
 {
   "name": "@joselmg/mailchimp-mcp-server",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "MCP server for Mailchimp Marketing API, with extended campaign analytics tools and campaign creation/scheduling (write) tools. Fork of @agentx-ai/mailchimp-mcp-server.",
   "author": "AgentX AI",
   "contributors": [
