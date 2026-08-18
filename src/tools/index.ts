@@ -218,13 +218,22 @@ export const getToolDefinitions = (service: MailchimpService) => [
   // Member Management
   {
     name: "list_members",
-    description: "List all members in a specific list",
+    description:
+      "List members of an audience, newest signups first, with id, email, status, rating and last_changed. Audiences can hold tens of thousands of members, so results are paged: count defaults to 100 (max 1000) with offset for the next page, and total_items reports the audience size.",
     inputSchema: {
       type: "object",
       properties: {
         list_id: {
           type: "string",
           description: "The list ID",
+        },
+        count: {
+          type: "number",
+          description: "Number of items to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of items to skip, for paging (default 0)",
         },
       },
       required: ["list_id"],
@@ -251,13 +260,22 @@ export const getToolDefinitions = (service: MailchimpService) => [
   // Segment Management
   {
     name: "list_segments",
-    description: "List all segments in a specific list",
+    description:
+      "List the segments of an audience. Paged: count defaults to 100 (max 1000) with offset, and total_items reports how many segments exist.",
     inputSchema: {
       type: "object",
       properties: {
         list_id: {
           type: "string",
           description: "The list ID",
+        },
+        count: {
+          type: "number",
+          description: "Number of items to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of items to skip, for paging (default 0)",
         },
       },
       required: ["list_id"],
@@ -308,10 +326,20 @@ export const getToolDefinitions = (service: MailchimpService) => [
   // Campaign Reports
   {
     name: "list_campaign_reports",
-    description: "List all campaign reports",
+    description:
+      "List campaign reports (aggregate stats per sent campaign), newest send first. Accounts accumulate thousands of these, so results are paged: count defaults to 100 (max 1000) with offset for the next page, and total_items reports the full count. For one campaign's report use get_campaign_report.",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        count: {
+          type: "number",
+          description: "Number of items to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of items to skip, for paging (default 0)",
+        },
+      },
       required: [],
     },
   },
@@ -954,6 +982,13 @@ export const getToolDefinitions = (service: MailchimpService) => [
   },
 ];
 
+// Paging shared by the list tools: Mailchimp caps a page at 1000 items, and a
+// default of 100 keeps responses small enough for the client to handle.
+const pageArgs = (args: any): { count: number; offset: number } => ({
+  count: Math.min(args?.count ?? 100, 1000),
+  offset: args?.offset ?? 0,
+});
+
 // After a schedule/unschedule the campaign is read back so the answer carries
 // the resulting status instead of just "the API returned 204". A failure here
 // must not mask a write that already succeeded, so it is reported inline.
@@ -1213,26 +1248,33 @@ export const handleToolCall = async (
       };
 
     // Member Management
-    case "list_members":
-      const members = await service.listMembers(args.list_id);
+    case "list_members": {
+      const page = pageArgs(args);
+      const members = await service.listMembers(args.list_id, page);
       return {
         content: [
           {
             type: "text",
             text: JSON.stringify(
-              members.members.map((m) => ({
-                id: m.id,
-                email_address: m.email_address,
-                status: m.status,
-                member_rating: m.member_rating,
-                last_changed: m.last_changed,
-              })),
+              {
+                total_items: members.total_items,
+                ...page,
+                returned: (members.members || []).length,
+                members: (members.members || []).map((m) => ({
+                  id: m.id,
+                  email_address: m.email_address,
+                  status: m.status,
+                  member_rating: m.member_rating,
+                  last_changed: m.last_changed,
+                })),
+              },
               null,
               2
             ),
           },
         ],
       };
+    }
 
     case "get_member":
       const member = await service.getMember(
@@ -1249,26 +1291,33 @@ export const handleToolCall = async (
       };
 
     // Segment Management
-    case "list_segments":
-      const segments = await service.listSegments(args.list_id);
+    case "list_segments": {
+      const page = pageArgs(args);
+      const segments = await service.listSegments(args.list_id, page);
       return {
         content: [
           {
             type: "text",
             text: JSON.stringify(
-              segments.segments.map((s) => ({
-                id: s.id,
-                name: s.name,
-                member_count: s.member_count,
-                type: s.type,
-                created_at: s.created_at,
-              })),
+              {
+                total_items: segments.total_items,
+                ...page,
+                returned: (segments.segments || []).length,
+                segments: (segments.segments || []).map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  member_count: s.member_count,
+                  type: s.type,
+                  created_at: s.created_at,
+                })),
+              },
               null,
               2
             ),
           },
         ],
       };
+    }
 
     case "get_segment":
       const segment = await service.getSegment(args.list_id, args.segment_id);
@@ -1317,28 +1366,35 @@ export const handleToolCall = async (
       };
 
     // Campaign Reports
-    case "list_campaign_reports":
-      const campaignReports = await service.listCampaignReports();
+    case "list_campaign_reports": {
+      const page = pageArgs(args);
+      const campaignReports = await service.listCampaignReports(page);
       return {
         content: [
           {
             type: "text",
             text: JSON.stringify(
-              campaignReports.reports.map((r) => ({
-                id: r.id,
-                campaign_title: r.campaign_title,
-                type: r.type,
-                emails_sent: r.emails_sent,
-                send_time: r.send_time,
-                opens: r.opens,
-                clicks: r.clicks,
-              })),
+              {
+                total_items: campaignReports.total_items,
+                ...page,
+                returned: (campaignReports.reports || []).length,
+                reports: (campaignReports.reports || []).map((r) => ({
+                  id: r.id,
+                  campaign_title: r.campaign_title,
+                  type: r.type,
+                  emails_sent: r.emails_sent,
+                  send_time: r.send_time,
+                  opens: r.opens,
+                  clicks: r.clicks,
+                })),
+              },
               null,
               2
             ),
           },
         ],
       };
+    }
 
     case "get_campaign_report":
       const campaignReport = await service.getCampaignReport(args.campaign_id);

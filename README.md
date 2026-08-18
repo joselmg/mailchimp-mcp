@@ -78,12 +78,12 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read o
 
 ### Member Management
 
-- **List Members** - Get all members in a specific list
+- **List Members** - Get members of a specific list (paged)
 - **Get Member** - Retrieve details of a specific member
 
 ### Segment Management
 
-- **List Segments** - Get all segments in a specific list
+- **List Segments** - Get segments of a specific list (paged)
 - **Get Segment** - Retrieve details of a specific segment
 
 ### Template Management
@@ -96,7 +96,7 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read o
 - **Get Automation Report** - Get automation report data
 - **Get Automation Email Report** - Get automation email report data
 - **Get Subscriber Activity** - Get subscriber activity for an automation email
-- **List Campaign Reports** - Get all campaign reports
+- **List Campaign Reports** - Get campaign reports (paged)
 - **Get Campaign Report** - Get detailed report for a specific campaign
 
 #### Campaign Analytics (person & link level detail)
@@ -296,7 +296,9 @@ armed for a future send (`status: "schedule"`) — the ones `unschedule_campaign
 ```
 
 Only the listed fields are requested from Mailchimp, which for a 2400-campaign account cuts
-the call from ~3.6 MB / 30 s to ~275 KB / 2 s.
+the call from ~3.6 MB / 30 s to ~275 KB / 2 s. `list_members`, `list_segments` and
+`list_campaign_reports` do the same — measured against a real account, a default page went
+from 42 s / 4.1 MB, 25 s and 60 s / 7.7 MB respectively to about a second each.
 
 ##### get_campaign
 
@@ -417,11 +419,14 @@ Mailchimp answers `204 No Content` either way, so the campaign is read back and 
 
 ##### list_members
 
-List all members in a specific list.
+List members of an audience, newest signups first. Paged, with `total_items`, `count`,
+`offset` and `returned` in the response.
 
 ```typescript
 {
   list_id: string; // Required: The list ID
+  count?: number;  // Optional: default 100, max 1000
+  offset?: number; // Optional: default 0
 }
 ```
 
@@ -440,11 +445,14 @@ Get details of a specific member.
 
 ##### list_segments
 
-List all segments in a specific list.
+List the segments of an audience. Paged, with `total_items`, `count`, `offset` and
+`returned` in the response.
 
 ```typescript
 {
   list_id: string; // Required: The list ID
+  count?: number;  // Optional: default 100, max 1000
+  offset?: number; // Optional: default 0
 }
 ```
 
@@ -516,10 +524,14 @@ Get subscriber activity for an automation email.
 
 ##### list_campaign_reports
 
-List all campaign reports.
+List campaign reports (aggregate stats per sent campaign), newest send first. Paged, with
+`total_items`, `count`, `offset` and `returned` in the response.
 
 ```typescript
-// No parameters required
+{
+  count?: number;  // Optional: default 100, max 1000
+  offset?: number; // Optional: default 0
+}
 ```
 
 ##### get_campaign_report

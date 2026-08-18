@@ -327,11 +327,28 @@ export class MailchimpService {
   }
 
   // Member Management
-  async listMembers(listId: string): Promise<{ members: MailchimpMember[] }> {
+  private static readonly MEMBER_LIST_FIELDS = [
+    "total_items",
+    "members.id",
+    "members.email_address",
+    "members.status",
+    "members.member_rating",
+    "members.last_changed",
+  ].join(",");
+
+  async listMembers(
+    listId: string,
+    options?: { count?: number; offset?: number }
+  ): Promise<{ members: MailchimpMember[]; total_items?: number }> {
     return await this.makePaginatedRequest(
       `/lists/${listId}/members`,
       "timestamp_signup",
-      "DESC"
+      "DESC",
+      {
+        count: options?.count ?? 100,
+        offset: options?.offset,
+        fields: MailchimpService.MEMBER_LIST_FIELDS,
+      }
     );
   }
 
@@ -343,13 +360,28 @@ export class MailchimpService {
   }
 
   // Segment Management
+  private static readonly SEGMENT_LIST_FIELDS = [
+    "total_items",
+    "segments.id",
+    "segments.name",
+    "segments.member_count",
+    "segments.type",
+    "segments.created_at",
+  ].join(",");
+
   async listSegments(
-    listId: string
-  ): Promise<{ segments: MailchimpSegment[] }> {
+    listId: string,
+    options?: { count?: number; offset?: number }
+  ): Promise<{ segments: MailchimpSegment[]; total_items?: number }> {
     return await this.makePaginatedRequest(
       `/lists/${listId}/segments`,
       "created_at",
-      "DESC"
+      "DESC",
+      {
+        count: options?.count ?? 100,
+        offset: options?.offset,
+        fields: MailchimpService.SEGMENT_LIST_FIELDS,
+      }
     );
   }
 
@@ -374,8 +406,26 @@ export class MailchimpService {
   }
 
   // Campaign Reports
-  async listCampaignReports(): Promise<{ reports: MailchimpCampaignReport[] }> {
-    return await this.makePaginatedRequest("/reports", "send_time", "DESC");
+  private static readonly REPORT_LIST_FIELDS = [
+    "total_items",
+    "reports.id",
+    "reports.campaign_title",
+    "reports.type",
+    "reports.emails_sent",
+    "reports.send_time",
+    "reports.opens",
+    "reports.clicks",
+  ].join(",");
+
+  async listCampaignReports(options?: {
+    count?: number;
+    offset?: number;
+  }): Promise<{ reports: MailchimpCampaignReport[]; total_items?: number }> {
+    return await this.makePaginatedRequest("/reports", "send_time", "DESC", {
+      count: options?.count ?? 100,
+      offset: options?.offset,
+      fields: MailchimpService.REPORT_LIST_FIELDS,
+    });
   }
 
   async getCampaignReport(
