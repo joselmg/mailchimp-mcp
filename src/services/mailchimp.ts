@@ -1,4 +1,4 @@
-import fetch from "node-fetch";
+import fetch, { Response } from "node-fetch";
 import {
   MailchimpAutomation,
   MailchimpAutomationEmail,
@@ -22,6 +22,12 @@ import {
 } from "../types/index.js";
 
 export class MailchimpService {
+  // Per-request deadline and retry budget for every Mailchimp call.
+  private static readonly TIMEOUT_MS = Number(
+    process.env.MAILCHIMP_TIMEOUT_MS || 60000
+  );
+  private static readonly MAX_RETRIES = 2;
+
   private apiKey: string;
   private dataCenter: string;
   private baseUrl: string;
@@ -40,32 +46,103 @@ export class MailchimpService {
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const auth = Buffer.from(`anystring:${this.apiKey}`).toString("base64");
+    const method: string = (options.method || "GET").toUpperCase();
+    const isRead = method === "GET";
 
-    const fetchOptions: any = {
-      ...options,
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/json",
-        ...(options.headers || {}),
-      },
-    };
+    let lastError: Error | undefined;
+    for (let attempt = 0; attempt <= MailchimpService.MAX_RETRIES; attempt++) {
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          ...options,
+          headers: {
+            Authorization: `Basic ${auth}`,
+            "Content-Type": "application/json",
+            ...(options.headers || {}),
+          },
+          // Without a deadline a stalled call hangs the MCP client until it
+          // gives up on its own, which surfaces as an opaque connection error.
+          signal: AbortSignal.timeout(MailchimpService.TIMEOUT_MS),
+        });
+      } catch (error: any) {
+        // No response at all (DNS, socket reset, timeout).
+        const timedOut =
+          error?.name === "TimeoutError" || error?.name === "AbortError";
+        lastError = new Error(
+          timedOut
+            ? `Mailchimp API timeout: ${method} ${endpoint} did not respond within ${MailchimpService.TIMEOUT_MS}ms`
+            : `Mailchimp API connection error: ${method} ${endpoint} - ${
+                error?.message || error
+              }`
+        );
+        // Retrying a timeout just multiplies the wait until the MCP client
+        // gives up. Retry only transient connection failures, and only for
+        // reads — a write may already have been applied.
+        if (!timedOut && isRead && attempt < MailchimpService.MAX_RETRIES) {
+          await MailchimpService.backoff(attempt);
+          continue;
+        }
+        throw lastError;
+      }
 
-    const response = await fetch(url, fetchOptions);
+      // 429 means Mailchimp rejected the call before applying it, so retrying
+      // is safe even for writes. A 5xx may or may not have applied, so only
+      // reads are retried on those.
+      if (
+        (response.status === 429 || (isRead && response.status >= 500)) &&
+        attempt < MailchimpService.MAX_RETRIES
+      ) {
+        await MailchimpService.backoff(attempt);
+        continue;
+      }
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `Mailchimp API Error: ${response.status} ${response.statusText} - ${errorText}`
-      );
+      if (!response.ok) {
+        throw new Error(
+          await MailchimpService.describeError(response, method, endpoint)
+        );
+      }
+
+      const text = await response.text();
+      return (text ? JSON.parse(text) : undefined) as T;
     }
 
-    return response.json() as Promise<T>;
+    throw (
+      lastError ||
+      new Error(`Mailchimp API Error: ${method} ${endpoint} failed`)
+    );
+  }
+
+  private static backoff(attempt: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+  }
+
+  // Mailchimp error bodies carry a human-readable `detail` and, for validation
+  // failures, per-field messages. Flatten them so the MCP client shows the
+  // actual reason instead of a raw JSON blob.
+  private static async describeError(
+    response: Response,
+    method: string,
+    endpoint: string
+  ): Promise<string> {
+    const raw = await response.text();
+    let detail = raw;
+    try {
+      const body = JSON.parse(raw);
+      const fields = (body.errors || [])
+        .map((e: any) => `${e.field}: ${e.message}`)
+        .join("; ");
+      detail = [body.detail || body.title, fields].filter(Boolean).join(" - ");
+    } catch {
+      // Non-JSON body: keep it verbatim.
+    }
+    return `Mailchimp API Error: ${response.status} ${response.statusText} on ${method} ${endpoint} - ${detail}`;
   }
 
   private async makePaginatedRequest<T = any>(
     endpoint: string,
     sortField: string = "create_time",
-    sortDirection: "ASC" | "DESC" = "DESC"
+    sortDirection: "ASC" | "DESC" = "DESC",
+    extra?: Record<string, string | number | undefined>
   ): Promise<T> {
     // Mailchimp API allows up to 1000 items per page
     const params = new URLSearchParams({
@@ -73,25 +150,13 @@ export class MailchimpService {
       sort_field: sortField,
       sort_dir: sortDirection,
     });
-
-    const url = `${this.baseUrl}${endpoint}?${params.toString()}`;
-    const auth = Buffer.from(`anystring:${this.apiKey}`).toString("base64");
-
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/json",
-      },
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `Mailchimp API Error: ${response.status} ${response.statusText} - ${errorText}`
-      );
+    for (const [key, value] of Object.entries(extra || {})) {
+      if (value !== undefined && value !== null && value !== "") {
+        params.set(key, String(value));
+      }
     }
 
-    return response.json() as Promise<T>;
+    return this.makeRequest<T>(`${endpoint}?${params.toString()}`);
   }
 
   // GET request with optional query parameters (for report endpoints that
@@ -206,8 +271,36 @@ export class MailchimpService {
   }
 
   // Campaign Management
-  async listCampaigns(): Promise<{ campaigns: MailchimpCampaign[] }> {
-    return await this.makePaginatedRequest("/campaigns", "create_time", "DESC");
+  // Fetching full campaign objects for a large account is slow and huge (3.6 MB
+  // and ~30 s for 2400 campaigns). Asking Mailchimp for just the fields this
+  // tool returns cuts that to ~275 KB and ~2 s.
+  private static readonly CAMPAIGN_LIST_FIELDS = [
+    "total_items",
+    "campaigns.id",
+    "campaigns.type",
+    "campaigns.status",
+    "campaigns.create_time",
+    "campaigns.send_time",
+    "campaigns.settings.title",
+    "campaigns.settings.subject_line",
+  ].join(",");
+
+  async listCampaigns(options?: {
+    count?: number;
+    offset?: number;
+    status?: string;
+  }): Promise<{ campaigns: MailchimpCampaign[]; total_items?: number }> {
+    return await this.makePaginatedRequest(
+      "/campaigns",
+      "create_time",
+      "DESC",
+      {
+        count: options?.count ?? 100,
+        offset: options?.offset,
+        status: options?.status,
+        fields: MailchimpService.CAMPAIGN_LIST_FIELDS,
+      }
+    );
   }
 
   async getCampaign(campaignId: string): Promise<MailchimpCampaign> {
@@ -215,11 +308,28 @@ export class MailchimpService {
   }
 
   // Member Management
-  async listMembers(listId: string): Promise<{ members: MailchimpMember[] }> {
+  private static readonly MEMBER_LIST_FIELDS = [
+    "total_items",
+    "members.id",
+    "members.email_address",
+    "members.status",
+    "members.member_rating",
+    "members.last_changed",
+  ].join(",");
+
+  async listMembers(
+    listId: string,
+    options?: { count?: number; offset?: number }
+  ): Promise<{ members: MailchimpMember[]; total_items?: number }> {
     return await this.makePaginatedRequest(
       `/lists/${listId}/members`,
       "timestamp_signup",
-      "DESC"
+      "DESC",
+      {
+        count: options?.count ?? 100,
+        offset: options?.offset,
+        fields: MailchimpService.MEMBER_LIST_FIELDS,
+      }
     );
   }
 
@@ -231,13 +341,28 @@ export class MailchimpService {
   }
 
   // Segment Management
+  private static readonly SEGMENT_LIST_FIELDS = [
+    "total_items",
+    "segments.id",
+    "segments.name",
+    "segments.member_count",
+    "segments.type",
+    "segments.created_at",
+  ].join(",");
+
   async listSegments(
-    listId: string
-  ): Promise<{ segments: MailchimpSegment[] }> {
+    listId: string,
+    options?: { count?: number; offset?: number }
+  ): Promise<{ segments: MailchimpSegment[]; total_items?: number }> {
     return await this.makePaginatedRequest(
       `/lists/${listId}/segments`,
       "created_at",
-      "DESC"
+      "DESC",
+      {
+        count: options?.count ?? 100,
+        offset: options?.offset,
+        fields: MailchimpService.SEGMENT_LIST_FIELDS,
+      }
     );
   }
 
@@ -262,8 +387,26 @@ export class MailchimpService {
   }
 
   // Campaign Reports
-  async listCampaignReports(): Promise<{ reports: MailchimpCampaignReport[] }> {
-    return await this.makePaginatedRequest("/reports", "send_time", "DESC");
+  private static readonly REPORT_LIST_FIELDS = [
+    "total_items",
+    "reports.id",
+    "reports.campaign_title",
+    "reports.type",
+    "reports.emails_sent",
+    "reports.send_time",
+    "reports.opens",
+    "reports.clicks",
+  ].join(",");
+
+  async listCampaignReports(options?: {
+    count?: number;
+    offset?: number;
+  }): Promise<{ reports: MailchimpCampaignReport[]; total_items?: number }> {
+    return await this.makePaginatedRequest("/reports", "send_time", "DESC", {
+      count: options?.count ?? 100,
+      offset: options?.offset,
+      fields: MailchimpService.REPORT_LIST_FIELDS,
+    });
   }
 
   async getCampaignReport(

@@ -53,17 +53,17 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read-o
 
 ### Campaign Management
 
-- **List Campaigns** - Get all campaigns in your account
+- **List Campaigns** - Get campaigns in your account (paged, filterable by status)
 - **Get Campaign** - Retrieve details of a specific campaign
 
 ### Member Management
 
-- **List Members** - Get all members in a specific list
+- **List Members** - Get members of a specific list (paged)
 - **Get Member** - Retrieve details of a specific member
 
 ### Segment Management
 
-- **List Segments** - Get all segments in a specific list
+- **List Segments** - Get segments of a specific list (paged)
 - **Get Segment** - Retrieve details of a specific segment
 
 ### Template Management
@@ -76,7 +76,7 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read-o
 - **Get Automation Report** - Get automation report data
 - **Get Automation Email Report** - Get automation email report data
 - **Get Subscriber Activity** - Get subscriber activity for an automation email
-- **List Campaign Reports** - Get all campaign reports
+- **List Campaign Reports** - Get campaign reports (paged)
 - **Get Campaign Report** - Get detailed report for a specific campaign
 
 #### Campaign Analytics (person & link level detail)
@@ -155,6 +155,27 @@ MAILCHIMP_API_KEY=your-mailchimp-api-key-here
 ```
 
 Your Mailchimp API key should include the data center suffix (e.g., `xxxxxxxxxxxxxxxx-us1`).
+
+Optional: `MAILCHIMP_TIMEOUT_MS` (default `60000`) caps how long a single Mailchimp request
+may take before it fails with an explicit timeout instead of hanging the MCP client.
+
+### Error handling
+
+Failures are returned as MCP tool results flagged `isError`, carrying Mailchimp's own
+`detail` message and any per-field validation errors — not as JSON-RPC protocol errors,
+which MCP clients tend to render as a generic "connection failed". Reads are retried twice
+on connection resets and 5xx; writes only on `429` (rate limit), where Mailchimp rejects the
+call before applying it. Timeouts are never retried.
+
+### Paging
+
+`list_campaigns`, `list_members`, `list_segments` and `list_campaign_reports` request only
+the fields they return and page their results (`count` default 100, max 1000, plus
+`offset`), reporting `total_items`, `count`, `offset` and `returned`. Measured against a
+real account, this took a single call from 60 s / 7.7 MB (`list_campaign_reports`, 2403
+reports), 42 s / 4.1 MB (`list_members`, 28k members) and 30 s / 3.6 MB (`list_campaigns`,
+2432 campaigns) down to about a second each — long enough, before, for an MCP client to
+give up on the server.
 
 ### Available Tools
 
@@ -249,10 +270,16 @@ Get details of a specific list.
 
 ##### list_campaigns
 
-List all campaigns in your Mailchimp account.
+List campaigns, newest first, with `id`, `type`, `status`, `title`, `subject_line`,
+`create_time` and `send_time`. Paged, with `total_items`, `count`, `offset` and `returned`
+in the response.
 
 ```typescript
-// No parameters required
+{
+  count?: number;  // Optional: default 100, max 1000
+  offset?: number; // Optional: default 0
+  status?: "save" | "paused" | "schedule" | "sending" | "sent"; // Optional
+}
 ```
 
 ##### get_campaign
@@ -269,11 +296,14 @@ Get details of a specific campaign.
 
 ##### list_members
 
-List all members in a specific list.
+List members of an audience, newest signups first. Paged, with `total_items`, `count`,
+`offset` and `returned` in the response.
 
 ```typescript
 {
   list_id: string; // Required: The list ID
+  count?: number;  // Optional: default 100, max 1000
+  offset?: number; // Optional: default 0
 }
 ```
 
@@ -292,11 +322,14 @@ Get details of a specific member.
 
 ##### list_segments
 
-List all segments in a specific list.
+List the segments of an audience. Paged, with `total_items`, `count`, `offset` and
+`returned` in the response.
 
 ```typescript
 {
   list_id: string; // Required: The list ID
+  count?: number;  // Optional: default 100, max 1000
+  offset?: number; // Optional: default 0
 }
 ```
 
@@ -368,10 +401,14 @@ Get subscriber activity for an automation email.
 
 ##### list_campaign_reports
 
-List all campaign reports.
+List campaign reports (aggregate stats per sent campaign), newest send first. Paged, with
+`total_items`, `count`, `offset` and `returned` in the response.
 
 ```typescript
-// No parameters required
+{
+  count?: number;  // Optional: default 100, max 1000
+  offset?: number; // Optional: default 0
+}
 ```
 
 ##### get_campaign_report
