@@ -1,4 +1,3 @@
-import fetch from "node-fetch";
 import {
   MailchimpAutomation,
   MailchimpAutomationEmail,
@@ -25,6 +24,12 @@ import {
 } from "../types/index.js";
 
 export class MailchimpService {
+  // Per-request deadline and retry budget for every Mailchimp call.
+  private static readonly TIMEOUT_MS = Number(
+    process.env.MAILCHIMP_TIMEOUT_MS || 30000
+  );
+  private static readonly MAX_RETRIES = 2;
+
   private apiKey: string;
   private dataCenter: string;
   private baseUrl: string;
@@ -43,32 +48,97 @@ export class MailchimpService {
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const auth = Buffer.from(`anystring:${this.apiKey}`).toString("base64");
+    const method: string = (options.method || "GET").toUpperCase();
+    const isRead = method === "GET";
 
-    const fetchOptions: any = {
-      ...options,
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/json",
-        ...(options.headers || {}),
-      },
-    };
+    let lastError: Error | undefined;
+    for (let attempt = 0; attempt <= MailchimpService.MAX_RETRIES; attempt++) {
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          ...options,
+          headers: {
+            Authorization: `Basic ${auth}`,
+            "Content-Type": "application/json",
+            ...(options.headers || {}),
+          },
+          // Without a deadline a stalled call hangs the MCP client until it
+          // gives up on its own, which surfaces as an opaque connection error.
+          signal: AbortSignal.timeout(MailchimpService.TIMEOUT_MS),
+        });
+      } catch (error: any) {
+        // No response at all (DNS, socket reset, timeout). Retrying a read is
+        // free; a write may already have been applied, so report it instead.
+        lastError = new Error(
+          error?.name === "TimeoutError" || error?.name === "AbortError"
+            ? `Mailchimp API timeout: ${method} ${endpoint} did not respond within ${MailchimpService.TIMEOUT_MS}ms`
+            : `Mailchimp API connection error: ${method} ${endpoint} - ${
+                error?.message || error
+              }`
+        );
+        if (isRead && attempt < MailchimpService.MAX_RETRIES) {
+          await MailchimpService.backoff(attempt);
+          continue;
+        }
+        throw lastError;
+      }
 
-    const response = await fetch(url, fetchOptions);
+      // 429 means Mailchimp rejected the call before applying it, so retrying
+      // is safe even for writes. A 5xx may or may not have applied, so only
+      // reads are retried on those.
+      if (
+        (response.status === 429 || (isRead && response.status >= 500)) &&
+        attempt < MailchimpService.MAX_RETRIES
+      ) {
+        await MailchimpService.backoff(attempt);
+        continue;
+      }
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `Mailchimp API Error: ${response.status} ${response.statusText} - ${errorText}`
-      );
+      if (!response.ok) {
+        throw new Error(
+          await MailchimpService.describeError(response, method, endpoint)
+        );
+      }
+
+      // Some write endpoints (schedule, unschedule, test send, delete) return
+      // 204 No Content — response.json() would throw on the empty body.
+      if (response.status === 204) {
+        return undefined as T;
+      }
+      const text = await response.text();
+      return (text ? JSON.parse(text) : undefined) as T;
     }
 
-    // Some write endpoints (schedule, unschedule, test send, delete) return
-    // 204 No Content — response.json() would throw on the empty body.
-    if (response.status === 204) {
-      return undefined as T;
+    throw (
+      lastError ||
+      new Error(`Mailchimp API Error: ${method} ${endpoint} failed`)
+    );
+  }
+
+  private static backoff(attempt: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+  }
+
+  // Mailchimp error bodies carry a human-readable `detail` and, for validation
+  // failures, per-field messages. Flatten them so the MCP client shows the
+  // actual reason instead of a raw JSON blob.
+  private static async describeError(
+    response: Response,
+    method: string,
+    endpoint: string
+  ): Promise<string> {
+    const raw = await response.text();
+    let detail = raw;
+    try {
+      const body = JSON.parse(raw);
+      const fields = (body.errors || [])
+        .map((e: any) => `${e.field}: ${e.message}`)
+        .join("; ");
+      detail = [body.detail || body.title, fields].filter(Boolean).join(" - ");
+    } catch {
+      // Non-JSON body: keep it verbatim.
     }
-    const text = await response.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+    return `Mailchimp API Error: ${response.status} ${response.statusText} on ${method} ${endpoint} - ${detail}`;
   }
 
   private async makePaginatedRequest<T = any>(
@@ -83,24 +153,7 @@ export class MailchimpService {
       sort_dir: sortDirection,
     });
 
-    const url = `${this.baseUrl}${endpoint}?${params.toString()}`;
-    const auth = Buffer.from(`anystring:${this.apiKey}`).toString("base64");
-
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/json",
-      },
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `Mailchimp API Error: ${response.status} ${response.statusText} - ${errorText}`
-      );
-    }
-
-    return response.json() as Promise<T>;
+    return this.makeRequest<T>(`${endpoint}?${params.toString()}`);
   }
 
   // GET request with optional query parameters (for report endpoints that

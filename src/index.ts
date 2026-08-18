@@ -8,11 +8,19 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
-  ErrorCode,
-  McpError,
 } from "@modelcontextprotocol/sdk/types.js";
+import { createRequire } from "node:module";
 import { MailchimpService } from "./services/mailchimp.js";
 import { getToolDefinitions, handleToolCall } from "./tools/index.js";
+
+// Report the real package version to the client instead of a hardcoded one.
+const SERVER_VERSION: string = (() => {
+  try {
+    return createRequire(import.meta.url)("../package.json").version;
+  } catch {
+    return "0.0.0";
+  }
+})();
 
 // Initialize Mailchimp with API key from environment variable
 const MAILCHIMP_API_KEY = process.env.MAILCHIMP_API_KEY;
@@ -26,7 +34,7 @@ const mailchimpService = new MailchimpService(MAILCHIMP_API_KEY);
 const server = new Server(
   {
     name: "mailchimp-mcp-server",
-    version: "1.0.0",
+    version: SERVER_VERSION,
   },
   {
     capabilities: {
@@ -57,19 +65,25 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       request.params.arguments
     );
   } catch (error: any) {
-    console.error("Mailchimp Error:", error);
+    const message =
+      error instanceof Error
+        ? error.message
+        : String(error ?? "An unexpected error occurred");
+    console.error(`Mailchimp tool error (${request.params.name}):`, message);
 
-    // Handle Mailchimp API errors
-    if (error.message && error.message.includes("Mailchimp API Error:")) {
-      throw new McpError(ErrorCode.InternalError, error.message);
-    }
-
-    // Handle other errors
-    if (error instanceof Error) {
-      throw new McpError(ErrorCode.InternalError, error.message);
-    }
-
-    throw new McpError(ErrorCode.InternalError, "An unexpected error occurred");
+    // Return failures as a tool result instead of a JSON-RPC error. Clients
+    // render a protocol error as a generic "connection failed" — which hides
+    // the reason and looks like the server died — while an isError result keeps
+    // the session alive and lets the model relay what Mailchimp actually said.
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: `Tool ${request.params.name} failed: ${message}`,
+        },
+      ],
+    };
   }
 });
 

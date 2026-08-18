@@ -156,6 +156,8 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read o
 
 ## Local Installation
 
+Requires **Node.js 18 or newer** (the server uses the built-in `fetch`).
+
 1. Clone this repository
 2. Install dependencies:
    ```bash
@@ -175,6 +177,17 @@ MAILCHIMP_API_KEY=your-mailchimp-api-key-here
 ```
 
 Your Mailchimp API key should include the data center suffix (e.g., `xxxxxxxxxxxxxxxx-us1`).
+
+Optional: `MAILCHIMP_TIMEOUT_MS` (default `30000`) caps how long a single Mailchimp request
+may take before it fails with an explicit timeout instead of hanging the MCP client.
+
+### Error handling
+
+Failures are returned as MCP tool results flagged `isError`, carrying Mailchimp's own
+`detail` message and any per-field validation errors — not as JSON-RPC protocol errors,
+which MCP clients tend to render as a generic "connection failed". Reads are retried twice
+on timeouts, connection resets and 5xx; writes are retried only on `429` (rate limit), where
+Mailchimp rejects the call before applying it.
 
 ### Available Tools
 
@@ -355,6 +368,8 @@ Send a test/preview to specific addresses only — the audience is not contacted
 
 Schedule a **real send** to the campaign's full audience. `schedule_time` must be ISO 8601 UTC, in the future, on a quarter-hour boundary (:00, :15, :30, :45). Reversible with `unschedule_campaign` until the send time.
 
+The campaign is read back after the call, so the result includes the resulting `status` and `send_time`.
+
 ```typescript
 {
   campaign_id: string; // Required: The campaign ID
@@ -364,7 +379,13 @@ Schedule a **real send** to the campaign's full audience. `schedule_time` must b
 
 ##### unschedule_campaign
 
-Cancel a scheduled send; the campaign ends up in `paused` status and can be re-scheduled or deleted. Also required before re-scheduling an already scheduled campaign to a new time.
+Cancel a scheduled send; the campaign ends up in `paused` status and can be re-scheduled or deleted. Also required before re-scheduling an already scheduled campaign to a new time. Safe to call on a campaign that was not scheduled.
+
+Mailchimp answers `204 No Content` either way, so the campaign is read back and the result carries the proof that the send is cancelled:
+
+```json
+{ "success": true, "action": "unschedule", "campaign_id": "...", "status": "paused", "send_time": null }
+```
 
 ```typescript
 {

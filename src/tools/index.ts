@@ -895,7 +895,7 @@ export const getToolDefinitions = (service: MailchimpService) => [
   {
     name: "schedule_campaign",
     description:
-      "Schedule a campaign for a REAL send to its full audience at the given time — this arms an actual send. schedule_time must be ISO 8601 in UTC (e.g. '2026-07-15T16:15:00+00:00'), in the future, and on a quarter-hour boundary (:00, :15, :30 or :45). Requires a paid Mailchimp plan and a campaign that passes Mailchimp's send checklist (recipients + content set). Reversible with unschedule_campaign any time before the send time.",
+      "Schedule a campaign for a REAL send to its full audience at the given time — this arms an actual send. schedule_time must be ISO 8601 in UTC (e.g. '2026-07-15T16:15:00+00:00'), in the future, and on a quarter-hour boundary (:00, :15, :30 or :45). Requires a paid Mailchimp plan and a campaign that passes Mailchimp's send checklist (recipients + content set). Reversible with unschedule_campaign any time before the send time. The result includes the campaign's status and send_time read back from Mailchimp, so a 'status':'schedule' confirms the send is armed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -912,7 +912,7 @@ export const getToolDefinitions = (service: MailchimpService) => [
   {
     name: "unschedule_campaign",
     description:
-      "Cancel a scheduled campaign send before it goes out. No emails are sent; the campaign ends up in 'paused' status and can be re-scheduled with schedule_campaign or deleted. Also required before re-scheduling an already scheduled campaign to a new time.",
+      "Cancel a scheduled campaign send before it goes out. No emails are sent; the campaign ends up in 'paused' status and can be re-scheduled with schedule_campaign or deleted. Also required before re-scheduling an already scheduled campaign to a new time. Safe to call even if the campaign was not scheduled. The result includes the campaign's status and send_time read back from Mailchimp: 'status':'paused' with 'send_time':null confirms the send is cancelled.",
     inputSchema: {
       type: "object",
       properties: {
@@ -937,6 +937,29 @@ export const getToolDefinitions = (service: MailchimpService) => [
     },
   },
 ];
+
+// After a schedule/unschedule the campaign is read back so the answer carries
+// the resulting status instead of just "the API returned 204". A failure here
+// must not mask a write that already succeeded, so it is reported inline.
+const verifyCampaignState = async (
+  service: MailchimpService,
+  campaignId: string
+): Promise<Record<string, unknown>> => {
+  try {
+    const campaign: any = await service.getCampaign(campaignId);
+    const sendTime =
+      campaign?.send_time && !String(campaign.send_time).startsWith("-")
+        ? campaign.send_time
+        : null;
+    return { status: campaign?.status, send_time: sendTime };
+  } catch (error: any) {
+    return {
+      verification_warning: `Action was accepted but reading the campaign back failed: ${
+        error?.message || error
+      }`,
+    };
+  }
+};
 
 export const handleToolCall = async (
   service: MailchimpService,
@@ -1807,6 +1830,9 @@ export const handleToolCall = async (
 
     case "schedule_campaign": {
       await service.scheduleCampaign(args.campaign_id, args.schedule_time);
+      // Read the campaign back so the caller sees the status Mailchimp
+      // actually settled on instead of trusting a bare 204.
+      const after = await verifyCampaignState(service, args.campaign_id);
       return {
         content: [
           {
@@ -1817,6 +1843,7 @@ export const handleToolCall = async (
                 action: "schedule",
                 campaign_id: args.campaign_id,
                 schedule_time: args.schedule_time,
+                ...after,
               },
               null,
               2
@@ -1828,6 +1855,10 @@ export const handleToolCall = async (
 
     case "unschedule_campaign": {
       await service.unscheduleCampaign(args.campaign_id);
+      // Mailchimp answers 204 even for a campaign that was not scheduled, so
+      // read the campaign back: status 'paused' with no send_time is the proof
+      // that the send is really cancelled.
+      const after = await verifyCampaignState(service, args.campaign_id);
       return {
         content: [
           {
@@ -1837,6 +1868,7 @@ export const handleToolCall = async (
                 success: true,
                 action: "unschedule",
                 campaign_id: args.campaign_id,
+                ...after,
               },
               null,
               2
