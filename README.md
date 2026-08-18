@@ -61,7 +61,7 @@ This MCP server supports the following Mailchimp Marketing API endpoints (read o
 
 ### Campaign Management
 
-- **List Campaigns** - Get all campaigns in your account
+- **List Campaigns** - Get campaigns in your account, paged and filterable by status
 - **Get Campaign** - Retrieve details of a specific campaign
 
 ### Campaign Creation & Scheduling
@@ -282,11 +282,21 @@ Get details of a specific list.
 
 ##### list_campaigns
 
-List all campaigns in your Mailchimp account.
+List campaigns, newest first, with `id`, `type`, `status`, `title`, `subject_line`,
+`create_time` and `send_time`. Results are paged and the response reports `total_items`,
+`count`, `offset` and `returned`. Filter by `status` to find, for example, the campaigns
+armed for a future send (`status: "schedule"`) — the ones `unschedule_campaign` can cancel.
 
 ```typescript
-// No parameters required
+{
+  count?: number;  // Optional: default 100, max 1000
+  offset?: number; // Optional: default 0
+  status?: "save" | "paused" | "schedule" | "sending" | "sent"; // Optional
+}
 ```
+
+Only the listed fields are requested from Mailchimp, which for a 2400-campaign account cuts
+the call from ~3.6 MB / 30 s to ~275 KB / 2 s.
 
 ##### get_campaign
 

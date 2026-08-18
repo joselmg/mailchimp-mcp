@@ -26,7 +26,7 @@ import {
 export class MailchimpService {
   // Per-request deadline and retry budget for every Mailchimp call.
   private static readonly TIMEOUT_MS = Number(
-    process.env.MAILCHIMP_TIMEOUT_MS || 30000
+    process.env.MAILCHIMP_TIMEOUT_MS || 60000
   );
   private static readonly MAX_RETRIES = 2;
 
@@ -67,16 +67,20 @@ export class MailchimpService {
           signal: AbortSignal.timeout(MailchimpService.TIMEOUT_MS),
         });
       } catch (error: any) {
-        // No response at all (DNS, socket reset, timeout). Retrying a read is
-        // free; a write may already have been applied, so report it instead.
+        // No response at all (DNS, socket reset, timeout).
+        const timedOut =
+          error?.name === "TimeoutError" || error?.name === "AbortError";
         lastError = new Error(
-          error?.name === "TimeoutError" || error?.name === "AbortError"
+          timedOut
             ? `Mailchimp API timeout: ${method} ${endpoint} did not respond within ${MailchimpService.TIMEOUT_MS}ms`
             : `Mailchimp API connection error: ${method} ${endpoint} - ${
                 error?.message || error
               }`
         );
-        if (isRead && attempt < MailchimpService.MAX_RETRIES) {
+        // Retrying a timeout just multiplies the wait until the MCP client
+        // gives up. Retry only transient connection failures, and only for
+        // reads — a write may already have been applied.
+        if (!timedOut && isRead && attempt < MailchimpService.MAX_RETRIES) {
           await MailchimpService.backoff(attempt);
           continue;
         }
@@ -144,7 +148,8 @@ export class MailchimpService {
   private async makePaginatedRequest<T = any>(
     endpoint: string,
     sortField: string = "create_time",
-    sortDirection: "ASC" | "DESC" = "DESC"
+    sortDirection: "ASC" | "DESC" = "DESC",
+    extra?: Record<string, string | number | undefined>
   ): Promise<T> {
     // Mailchimp API allows up to 1000 items per page
     const params = new URLSearchParams({
@@ -152,6 +157,11 @@ export class MailchimpService {
       sort_field: sortField,
       sort_dir: sortDirection,
     });
+    for (const [key, value] of Object.entries(extra || {})) {
+      if (value !== undefined && value !== null && value !== "") {
+        params.set(key, String(value));
+      }
+    }
 
     return this.makeRequest<T>(`${endpoint}?${params.toString()}`);
   }
@@ -280,8 +290,36 @@ export class MailchimpService {
   }
 
   // Campaign Management
-  async listCampaigns(): Promise<{ campaigns: MailchimpCampaign[] }> {
-    return await this.makePaginatedRequest("/campaigns", "create_time", "DESC");
+  // Fetching full campaign objects for a large account is slow and huge (3.6 MB
+  // and ~30 s for 2400 campaigns). Asking Mailchimp for just the fields this
+  // tool returns cuts that to ~275 KB and ~2 s.
+  private static readonly CAMPAIGN_LIST_FIELDS = [
+    "total_items",
+    "campaigns.id",
+    "campaigns.type",
+    "campaigns.status",
+    "campaigns.create_time",
+    "campaigns.send_time",
+    "campaigns.settings.title",
+    "campaigns.settings.subject_line",
+  ].join(",");
+
+  async listCampaigns(options?: {
+    count?: number;
+    offset?: number;
+    status?: string;
+  }): Promise<{ campaigns: MailchimpCampaign[]; total_items?: number }> {
+    return await this.makePaginatedRequest(
+      "/campaigns",
+      "create_time",
+      "DESC",
+      {
+        count: options?.count ?? 100,
+        offset: options?.offset,
+        status: options?.status,
+        fields: MailchimpService.CAMPAIGN_LIST_FIELDS,
+      }
+    );
   }
 
   async getCampaign(campaignId: string): Promise<MailchimpCampaign> {

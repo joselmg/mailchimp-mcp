@@ -178,10 +178,26 @@ export const getToolDefinitions = (service: MailchimpService) => [
   // Campaign Management
   {
     name: "list_campaigns",
-    description: "List all campaigns in your Mailchimp account",
+    description:
+      "List campaigns in your Mailchimp account, newest first. Returns id, type, status, title, subject line and send_time for each. Accounts can hold thousands of campaigns, so results are paged: count defaults to 100 (max 1000) with offset for the next page, and total_items reports how many match. Use status to narrow the search — status 'schedule' lists exactly the campaigns armed for a future send (the ones unschedule_campaign can cancel).",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        count: {
+          type: "number",
+          description: "Number of campaigns to return (default 100, max 1000)",
+        },
+        offset: {
+          type: "number",
+          description: "Number of campaigns to skip, for paging (default 0)",
+        },
+        status: {
+          type: "string",
+          enum: ["save", "paused", "schedule", "sending", "sent"],
+          description:
+            "Only return campaigns in this status: 'save' (draft), 'paused' (unscheduled), 'schedule' (armed for a future send), 'sending', 'sent'",
+        },
+      },
       required: [],
     },
   },
@@ -1142,26 +1158,48 @@ export const handleToolCall = async (
       };
 
     // Campaign Management
-    case "list_campaigns":
-      const campaigns = await service.listCampaigns();
+    case "list_campaigns": {
+      const count = Math.min(args?.count ?? 100, 1000);
+      const offset = args?.offset ?? 0;
+      const campaigns = await service.listCampaigns({
+        count,
+        offset,
+        status: args?.status,
+      });
+      const returned = campaigns.campaigns || [];
       return {
         content: [
           {
             type: "text",
             text: JSON.stringify(
-              campaigns.campaigns.map((c) => ({
-                id: c.id,
-                type: c.type,
-                status: c.status,
-                create_time: c.create_time,
-                send_time: c.send_time,
-              })),
+              {
+                total_items: campaigns.total_items,
+                count,
+                offset,
+                ...(args?.status ? { status_filter: args.status } : {}),
+                returned: returned.length,
+                campaigns: returned.map((c: any) => ({
+                  id: c.id,
+                  type: c.type,
+                  status: c.status,
+                  title: c.settings?.title,
+                  subject_line: c.settings?.subject_line,
+                  create_time: c.create_time,
+                  // Mailchimp returns a placeholder date for campaigns with no
+                  // send scheduled; report those as null.
+                  send_time:
+                    c.send_time && !String(c.send_time).startsWith("-")
+                      ? c.send_time
+                      : null,
+                })),
+              },
               null,
               2
             ),
           },
         ],
       };
+    }
 
     case "get_campaign":
       const campaign = await service.getCampaign(args.campaign_id);
